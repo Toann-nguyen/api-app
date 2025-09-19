@@ -11,11 +11,15 @@
     use App\Http\Resources\UserResource;
     use App\Repositories\Contracts\UserRepositoryInterface;
     use App\Repositories\Elquent\UserRepository;
+    use App\Services\ActivityLogService;
     use Exception;
     use Illuminate\Container\Attributes\Storage;
     use Illuminate\Http\JsonResponse;
     use Illuminate\Http\Request;
     use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+    use Spatie\Permission\Models\Role;
+    use Spatie\Permission\Models\Permission;
+
     class UserController extends Controller
     {
         /**
@@ -23,17 +27,18 @@
          */
         // DI (dependency ...)
         protected UserServiceInterface $userService;
-        public function __construct(UserServiceInterface $userService){
+
+        protected ActivityLogService $activityLogService;
+        public function __construct(
+            UserServiceInterface $userService,
+            ActivityLogService $activityLogService
+            ){
             $this->userService = $userService;
-
-            // $this->middleware('auth:sanctum');
-            // $this->middleware(['auth:sanctum'])->only(['index','show', 'update', 'destroy', 'restore', 'forceDelete']);
-
+            $this->activityLogService = $activityLogService;
         }
 
         public function index(Request $request)
         {
-
         try {
                 $users = $this->userService->getAllUsers($request);
 
@@ -57,12 +62,19 @@
         public function store(StoreUserRequest $request)
         {
         try {
-                $user = $this->userService->createUser($request);
+            $user = $this->userService->createUser($request);
 
-                return response()->json([
+            // Log activity
+            $this->activityLogService->log(
+                $user->id,
+                'user_created',
+                "User '{$user->name}' was created",
+            );
+
+            return response()->json([
                     'success' => true,
                     'message' => 'User created successfully',
-                    'data' => new UserCollection($request),
+                    'data' => $user,
                 ], 201);
             } catch (Exception $e) {
                 return response()->json([
@@ -96,7 +108,7 @@
                 return response()->json([
                     'success' => true,
                     'message' => 'User retrieved successfully',
-                    'data' => new UserResource($user)
+                    'data' => $user,
                 ]);
             } catch (Exception $e) {
                 $statusCode = $e->getCode() ?: 500;
@@ -124,7 +136,7 @@
                 return response()->json([
                     'success' => true,
                     'message' => 'User updated successfully',
-                    'data' => new UserResource($user)
+                    'data' => $user,
                 ]);
             } catch (Exception $e) {
                 $statusCode = $e->getCode() ?: 500;
@@ -196,4 +208,159 @@
         }
 
 
+    public function lockUser(int $id)
+    {
+        try {
+            $user = User::findOrFail($id);
+            $user->update(['locked_until' => now()->addHours(24)]);
+
+            $this->activityLogService->log(
+                $user->id,
+                'user_locked',
+                'User account was locked',
+                request()
+            );
+
+            return response()->json([
+                'success' => true,
+                'message' => 'User locked successfully'
+            ]);
+        } catch (Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage()
+            ], 500);
+        }
     }
+
+    public function unlockUser(int $id)
+    {
+        try {
+            $user = User::findOrFail($id);
+            $user->update([
+                'locked_until' => null,
+                'login_attempts' => 0
+            ]);
+
+            $this->activityLogService->log(
+                $user->id,
+                'user_unlocked',
+                'User account was unlocked',
+                request()
+            );
+
+            return response()->json([
+                'success' => true,
+                'message' => 'User unlocked successfully'
+            ]);
+        } catch (Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage()
+            ], 500);
+        }
+    }
+
+    public function getUserActivities(int $id)
+    {
+        try {
+            $user = User::findOrFail($id);
+            $activities = $user->activityLogs()
+                ->with('performedBy:id,name')
+                ->latest()
+                ->paginate(20);
+
+            return response()->json([
+                'success' => true,
+                'message' => 'User activities retrieved successfully',
+                'data' => $activities
+            ]);
+        } catch (Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage()
+            ], 500);
+        }
+    }
+
+      public function getUserPermissions(int $id)
+    {
+        try {
+            // dd(9999);
+
+            if (!auth()->user()->can('users.view')) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Insufficient permissions',
+                    'data' => auth()->user()
+
+                ], 403);
+            }
+            $user = $this->userService->getUserById($id, auth()->id(), auth()->user()->role);
+
+            return response()->json([
+                'success' => true,
+                'message' => 'User permissions retrieved successfully',
+                'data' => [
+                    'role' => $user->role,
+                    'permissions' => $user->getAllPermissions()
+                ]
+            ]);
+        } catch (Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage()
+            ], 500);
+        }
+    }
+    /**
+     * Change user role
+     */
+    public function changeRole(Request $request, int $id)
+    {
+        $request->validate([
+            'role' => 'required|in:admin,user,moderator'
+        ]);
+
+        try {
+            if (!auth()->user()->hasPermission('users.update')) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Insufficient permissions'
+                ], 403);
+            }
+
+            // Check if current user can manage target user
+            $targetUser = User::findOrFail($id);
+
+            if (!auth()->user()->canManageUser($targetUser)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'You cannot change this user\'s role'
+                ], 403);
+            }
+
+            // Prevent role escalation (moderator cannot create admin)
+            if (auth()->user()->role === 'moderator' && $request->role === 'admin') {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'You cannot assign admin role'
+                ], 403);
+            }
+
+            $targetUser->update(['role' => $request->role]);
+
+            return response()->json([
+                'success' => true,
+                'message' => 'User role updated successfully',
+                'data' => $targetUser
+            ]);
+        } catch (Exception $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage()
+            ], 500);
+        }
+    }
+
+}

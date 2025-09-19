@@ -3,14 +3,21 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Services\ActivityLogService;
 use Exception;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
 {
+    protected ActivityLogService $activityLogServicer;
+    public function __construct(ActivityLogService $activityLogService)
+    {
+        $this->activityLogServicer = $activityLogService;
+    }
     // tao token de thuc hien cac chuc nang khac nhu getAll
     public function register(Request $request)
     {
@@ -39,67 +46,144 @@ class AuthController extends Controller
             ],
         ], 201);
     }
+
+    /**
+     * validate request
+     * gioi han so lan login IP
+     * check mail
+     * check account co dang bi lock khong (status)
+     * check password dung hay sai
+     * check trang thai account (active)
+     *reset login attempts + cap nhat lai login
+     * tao token -> ghi log thanh cong (log activity)
+     * clear rate limiter (xoa key rate limiter)
+     */
     public function login(Request $request)
     {
           try {
-           $credentials=  $request->validate([
+            // dinh dang request dau vao dung voi email , password
+            $credentials = $request->validate([
                 'email' => 'required|email',
                 'password' => 'required|string',
             ]);
-            if (!Auth::attempt($credentials)) {
+            $key = 'login' . $request->ip();
+            // chinh lai rate limiting
+            // tooManyAttempts() kiem tra 5 lan thu
+            if(RateLimiter::tooManyAttempts($key, 5)){
+                $seconds = RateLimiter::availableIn($key);
                 return response()->json([
-                    'response_code' => 401,
-                    'status'        => 'error',
-                    'message'       => 'Unauthorized',
-                   ], 401);
+                    'success' => false,
+                    'message' =>'To many login attempts',
+                ], 429);
             }
-            // if (!Auth::attempt($request->only('email', 'password'))) {
-            //     return response()->json([
-            //         'success' => false,
-            //         'message' => 'Unauthenticated AuthController.',
-            //     ], 401);
-            // }
+            // lay email
+            $user = User::where('email', $credentials['email'])->first();
 
-            $user = Auth::user();
-            $token = $user->createToken('token')->plainTextToken;
+            // kiem tra email
+            // hit de kiem tra voi key email nay neu ma sau  khi dang nhap loi ma khong thuc hien them login nao thanh cong
+            // thi se chan luon IP luon cua nguoi dung
+            if($user){
+                RateLimiter::hit($key , 300);
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Invalid credentials',
+                ], 401);
+            }
 
-            return response()->json([
-                'success' => true,
-                'message' => 'Login successful',
-                'data' => [
-                    'user' => $user,
-                    'token' => $token
-                ]
-            ]);
-        } catch (ValidationException $e) {
+            if($user->isLocked()){
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Account is temporaily locked',
+                ],432);
+            }
+
+            // check password trong DB co trung voi $user->password khong
+            if(!Hash::check($credentials['password'], $user->password)){
+                // increment() dung de tang cot 'login_attempts' len 1 .
+                // de kiem tra xem la user->login_attempts co qua so lan cho phep khong. neu qua thi locked
+                $user->increment('login_attempts');
+
+                if($user->login_attempts >= 5){
+                    $user->update(['locked_until'  => now()->addMinutes(30)]);
+                    $this->activityLogService->Log(
+                        $user->id,
+                        'account_locked',
+                        'account locked due to multiple failed login attempts'
+                    );
+
+                }
+                RateLimiter::hit($key, 300);
+                return response()->json([
+                    'success' => true,
+                    'message' => 'Invalid credentials'
+                ],401);
+            }
+
+                if($user->status !== 'active'){
+                    return response()->json([
+                        'success' => true,
+                        'message' => 'Account is not active',
+                    ],403);
+                }
+                // reset login lai tu dau
+                $user->update([
+                    'login_attempts' => 0,
+                    'locked_at' => null,
+                    'last_login_at' =>now(),
+                ]);
+                // tao token cho user
+                $token = $user->createToken('api-token')->plainTextToken();
+
+                // thong bao Log successful login
+                // thong bao tra ve he thong user login thanh cong
+                $this->activityLogService->Log(
+                    $user->id,
+                    'login',
+                    'User logged in successful ',
+                );
+
+                RateLimiter::clear($key);
+                //thong bao cho nguooi dung login thanh cong
+                return response()->json([
+                    'success' => true,
+                    'message' => 'login is successful',
+                    'data' => [
+                        'token' => $token,
+                        'user' => $user->load('perrmission'),
+                    ],
+                ]);
+
+          }catch(Exception $e){
             return response()->json([
                 'success' => false,
-                'message' => 'Validation failed',
-                'errors' => $e->errors(),
-            ], 422);
-        } catch (Exception $e) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Login failed',
-                'error' => $e->getMessage(),
-            ], 500);
-        }
+                'message' => 'login failed',
+                'errore' =>$e->getMessage(),
+            ],500);
+          }
+
     }
+    /**
+     * lay thong tin user sau dos xoa token
+     * Thong bao Log o he thong
+     * Thong bao phia user
+     */
     public function logout(Request $request)
     {
-        $request()->user()->tokens()->delete();
+        $user = $request->user();
 
-        return response()->json([
-            'succes' => true,
-            'message' => 'Logged out successfully',
-        ]);
-    }
+        $request->user()->currentAccessToken()->delete();
 
-    public function user(Request $request)
-    {
+        $this->activityLogService->Log(
+            $user->id,
+            'logout',
+            'User logged out',
+        );
+
         return response()->json([
             'success' => true,
-            'message' => $request->user(),
+            'message' => 'User logged out sucessfully',
+
         ]);
     }
+
 }

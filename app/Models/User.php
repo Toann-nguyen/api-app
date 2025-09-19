@@ -9,10 +9,12 @@ use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
 use Laravel\Fortify\TwoFactorAuthenticatable;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Spatie\Permission\Traits\HasRoles;
+
 class User extends Authenticatable
 {
     /** @use HasFactory<\Database\Factories\UserFactory> */
-    use  HasApiTokens, HasFactory, Notifiable;
+    use  HasApiTokens, HasFactory, Notifiable , SoftDeletes, HasRoles;
 
 
     /**
@@ -34,7 +36,6 @@ class User extends Authenticatable
         'last_login_at',
     ];
 
-
     /**
      * The attributes that should be hidden for serialization.
      *
@@ -55,12 +56,52 @@ class User extends Authenticatable
         return [
             'date_of_birth'    => 'date',
             'email_verified_at' => 'datetime',
-            'last_login_at'    => 'datetime',       
+            'last_login_at'    => 'datetime',
             'created_at'       => 'datetime',
             'updated_at'       => 'datetime',
             'deleted_at'       => 'datetime',
 
         ];
+    }
+
+    /**
+     *
+     * su dung khi goi query User::active()->get();
+     * @param mixed $query
+     */
+    public function scopeActive($query)
+    {
+        return $query()->where('status' , 'active');
+    }
+
+    public function scopeByRole($query, $role)
+    {
+        return $query()->where('role' , $role);
+    }
+
+    public function scopeVerified($query)
+    {
+        return $query()->Arr::whereNotNull('email_verified_at');
+    }
+
+    // relationships
+    /**
+     * ghi lai moi hanh dong user
+     */
+    public function activityLog()
+    {
+        return $this->hasMany(UserActivityLog::class);
+    }
+    /**
+     * input permission
+     *
+     * kiem tra permission() trong bang "name" co permission khong
+     * neu khong thi exists()
+     * @param mixed $permission
+     */
+    public function isAdmin()
+    {
+        return $this->role === 'admin';
     }
 
 }
