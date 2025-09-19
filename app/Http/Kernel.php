@@ -69,7 +69,7 @@ class Kernel extends HttpKernel
         'verified' => \Illuminate\Auth\Middleware\EnsureEmailIsVerified::class,
 
         // 👇 middleware custom
-    'auth.satum' => \App\Http\Middleware\AuthSatum::class,
+        'auth.satum' => \App\Http\Middleware\AuthSatum::class,
 
     ];
 }

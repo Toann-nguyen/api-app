@@ -53,11 +53,14 @@ class User extends Authenticatable
    protected function casts(): array
     {
         return [
+            'date_of_birth'    => 'date',
             'email_verified_at' => 'datetime',
-            'password' => 'hashed',
-            'last_login_at' => 'datetime',
-            'date_of_birth' => 'date',
+            'last_login_at'    => 'datetime',       
+            'created_at'       => 'datetime',
+            'updated_at'       => 'datetime',
+            'deleted_at'       => 'datetime',
 
         ];
     }
+
 }

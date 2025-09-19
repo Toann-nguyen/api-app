@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use Closure;
 use Illuminate\Http\Request;
+use Laravel\Sanctum\Sanctum;
 use Symfony\Component\HttpFoundation\Response;
 
 class AuthSatum
@@ -15,34 +16,30 @@ class AuthSatum
      */
     public function handle(Request $request, Closure $next): Response
     {
-        // // Kiểm tra auth trước
-        // if (!auth()->check()) {
-        //     return response()->json([
-        //         'success' => false,
-        //         'message' => 'Unauthenticated AuthSatum'
-        //     ], 401);
-        // }
-        // dd(auth()->check(), auth()->user(), $request);
-        // // Kiểm tra role 'satum'
-        // if (auth()->user()->role !== 'admin') {
-        //     return response()->json([
-        //         'success' => false,
-        //         'message' => 'Bạn không có quyền truy cập.'
-        //     ], 403);
-        // }
+          $token = $request->bearerToken();
 
-        // return $next($request);
-         $user = $request->user(); // Sanctum gắn user ở đây
+        if (!$token) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Token not provided'
+            ], 401);
+        }
+          // Tìm token trong bảng personal_access_tokens
+        $model = Sanctum::personalAccessTokenModel();
+        $accessToken = $model::findToken($token);
 
-    if (!$user) {
-        return response()->json(['message' => 'Unauthenticated in AuthSatum.php'], 401);
-    }
+        if (!$accessToken) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Invalid token'
+            ], 401);
+        }
 
-    if ($user->role !== 'admin') {
-        return response()->json(['message' => 'Forbidden'], 403);
-    }
+        // Gắn user vào request để các controller có thể dùng auth()->user()
+        $user = $accessToken->tokenable;
+        auth()->setUser($user);
 
-    return $next($request);
+        return $next($request);
 
     }
 }

@@ -41,11 +41,6 @@ return [
         'provider' => 'users',
     ],
 
-    // Thêm guard này
-    'api' => [
-        'driver' => 'sanctum',
-        'provider' => 'users',
-    ],
 ],
     /*
     |--------------------------------------------------------------------------
@@ -69,10 +64,6 @@ return [
             'driver' => 'eloquent',
             'model' => App\Models\User::class,
         ],
-        'api' => [
-        'driver' => 'sanctum',
-        'provider' => 'users',
-    ],
 
         // 'users' => [
         //     'driver' => 'database',

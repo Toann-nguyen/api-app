@@ -40,7 +40,7 @@
                 return response()->json([
                     'success' => true,
                     'message' => 'Users retrieved successfully',
-                    'data' => new UserCollection($users)
+                     'data' =>  $users,
                 ]);
             } catch (Exception $e) {
                 return response()->json([
@@ -62,7 +62,7 @@
                 return response()->json([
                     'success' => true,
                     'message' => 'User created successfully',
-                    'data' => new UserResource($user)
+                    'data' => new UserCollection($request),
                 ], 201);
             } catch (Exception $e) {
                 return response()->json([
