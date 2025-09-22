@@ -21,7 +21,7 @@ Route::post('/login', [AuthController::class, 'login']);
 // Password Reset (no auth required)
 Route::post('/password/email', [PasswordResetController::class, 'sendResetLink']);
 Route::post('/password/reset', [PasswordResetController::class, 'resetPassword']);
-
+Route::post('/register', [AuthController::class, 'register']);
 
 // Authenticated router de check quyen da login bang token
 Route::middleware(['auth.satum'])->group(function () {

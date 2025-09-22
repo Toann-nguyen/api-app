@@ -286,8 +286,7 @@
       public function getUserPermissions(int $id)
     {
         try {
-            // dd(9999);
-
+            // role permission role_has_permsion 
             if (!auth()->user()->can('users.view')) {
                 return response()->json([
                     'success' => false,

@@ -64,4 +64,6 @@ class PasswordResetController extends Controller
             ], 500);
         }
     }
+
+
 }

@@ -18,8 +18,8 @@ class AuthController extends Controller
     {
         $this->activityLogServicer = $activityLogService;
     }
-    // tao token de thuc hien cac chuc nang khac nhu getAll
-    public function register(Request $request)
+
+       public function register(Request $request)
     {
         $request->validate([
             'name' => 'required|string|max:255',
